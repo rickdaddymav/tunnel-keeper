@@ -1,0 +1,13 @@
+{
+  "db": {
+    "local_port": 5432,
+    "host": "jump.internal",
+    "remote_host": "db.internal",
+    "remote_port": 5432
+  },
+  "metrics": {
+    "local_port": 9090,
+    "remote_host": "127.0.0.1",
+    "remote_port": 9090
+  }
+}
