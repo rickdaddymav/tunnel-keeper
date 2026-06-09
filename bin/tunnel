@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=../lib/registry.sh
+. "$ROOT_DIR/lib/registry.sh"
+# shellcheck source=../lib/process.sh
+. "$ROOT_DIR/lib/process.sh"
+
+CONFIG_PATH="${TUNNEL_CONFIG:-$ROOT_DIR/config/tunnels.json}"
+STATE_DIR="${TUNNEL_STATE_DIR:-$ROOT_DIR/.run}"
+
+usage() {
+  cat <<'USAGE'
+Usage: bin/tunnel <command> [name]
+
+Commands:
+  list              show configured tunnels and their state
+  start <name>      start a named tunnel in the background
+  stop <name>       stop a named tunnel
+  status <name>     print one tunnel's state and target
+  validate          check the registry file
+
+Environment:
+  TUNNEL_CONFIG     registry path (default: config/tunnels.json)
+  TUNNEL_STATE_DIR  pid directory (default: .run)
+  TUNNEL_DRY_RUN=1  print the ssh command without starting it
+USAGE
+}
+
+die() {
+  printf 'tunnel: %s\n' "$*" >&2
+  exit 1
+}
+
+need_name() {
+  [[ $# -ge 2 ]] || die "missing tunnel name"
+}
+
+cmd_list() {
+  registry_validate "$CONFIG_PATH" >/dev/null || exit 1
+  local names
+  names="$(registry_names "$CONFIG_PATH")" || exit 1
+  if [[ -z "$names" ]]; then
+    printf 'no tunnels configured\n'
+    return 0
+  fi
+  printf '%-16s %-10s %s\n' NAME STATUS TARGET
+  local name status target
+  while IFS= read -r name; do
+    status="$(tunnel_status "$STATE_DIR" "$name")"
+    target="$(registry_target "$CONFIG_PATH" "$name")" || continue
+    printf '%-16s %-10s %s\n' "$name" "$status" "$target"
+  done <<< "$names"
+}
+
+cmd_start() {
+  need_name "$@"
+  local name="$2"
+  registry_require "$CONFIG_PATH" "$name" || exit 1
+  mkdir -p -- "$STATE_DIR"
+  local spec
+  spec="$(registry_spec "$CONFIG_PATH" "$name")" || exit 1
+  start_tunnel "$STATE_DIR" "$name" "$spec"
+}
+
+cmd_stop() {
+  need_name "$@"
+  local name="$2"
+  registry_require "$CONFIG_PATH" "$name" || exit 1
+  stop_tunnel "$STATE_DIR" "$name"
+}
+
+cmd_status() {
+  need_name "$@"
+  local name="$2"
+  registry_require "$CONFIG_PATH" "$name" || exit 1
+  local status target
+  status="$(tunnel_status "$STATE_DIR" "$name")"
+  target="$(registry_target "$CONFIG_PATH" "$name")" || exit 1
+  printf 'name:   %s\nstatus: %s\ntarget: %s\n' "$name" "$status" "$target"
+}
+
+main() {
+  local command="${1:-}"
+  case "$command" in
+    list) cmd_list ;;
+    start) cmd_start "$@" ;;
+    stop) cmd_stop "$@" ;;
+    status) cmd_status "$@" ;;
+    validate) registry_validate "$CONFIG_PATH" ;;
+    ""|-h|--help|help) usage ;;
+    *) die "unknown command: $command" ;;
+  esac
+}
+
+main "$@"
